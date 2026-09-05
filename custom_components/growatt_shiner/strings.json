@@ -1,0 +1,43 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Growatt (Shiner)",
+        "description": "Sign in with the account you use for the Shiner app or the Shiner web portal.",
+        "data": {
+          "username": "Account",
+          "password": "Password",
+          "base_url": "Server"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Growatt",
+        "description": "The stored credentials for {username} were rejected. Enter the password again.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach the Shiner server.",
+      "invalid_auth": "The account or password was rejected. Note that Growatt temporarily locks accounts after repeated failures.",
+      "captcha_required": "The server is asking for a captcha, which Home Assistant cannot answer. Sign in once at the Shiner web portal, then try again.",
+      "unknown": "Unexpected error. Check the Home Assistant log for details."
+    },
+    "abort": {
+      "already_configured": "That account is already set up.",
+      "reauth_successful": "Re-authentication succeeded."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Polling",
+        "description": "Growatt dataloggers upload roughly every five minutes, and Growatt has been known to temporarily ban accounts that poll aggressively. Shorter intervals rarely give you fresher data.",
+        "data": {
+          "scan_interval": "Update interval"
+        }
+      }
+    }
+  }
+}
