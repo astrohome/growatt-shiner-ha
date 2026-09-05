@@ -1,12 +1,12 @@
 {
   "domain": "growatt_shiner",
   "name": "Growatt (Shiner)",
-  "codeowners": [],
+  "codeowners": ["@astrohome"],
   "config_flow": true,
-  "documentation": "https://github.com/illia/growatt-shiner-ha",
+  "documentation": "https://github.com/astrohome/growatt-shiner-ha",
   "integration_type": "hub",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/illia/growatt-shiner-ha/issues",
+  "issue_tracker": "https://github.com/astrohome/growatt-shiner-ha/issues",
   "requirements": [],
   "version": "0.1.0"
 }

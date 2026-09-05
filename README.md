@@ -18,9 +18,10 @@ protocol notes.
 
 ### HACS (recommended)
 
-1. HACS → Integrations → ⋮ → **Custom repositories**
-2. Add this repository, category **Integration**
-3. Install **Growatt (Shiner)**, then restart Home Assistant
+1. HACS → ⋮ (top right) → **Custom repositories**
+2. Repository: `https://github.com/astrohome/growatt-shiner-ha`, type **Integration** → **Add**
+3. Search HACS for **Growatt (Shiner)** → **Download**
+4. Restart Home Assistant
 
 ### Manual
 
