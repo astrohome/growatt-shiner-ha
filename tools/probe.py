@@ -60,13 +60,26 @@ PERSONAL = {
 }
 
 
+def _is_register_row(node: dict[str, Any]) -> bool:
+    """True for a row of the inverter detail view.
+
+    Those rows are ``{name, value, unit, address, formula}`` where ``name`` is a
+    label like "Inverter Temp", not anything personal.  Redacting it would strip
+    exactly the information the dump exists to convey.
+    """
+    return "value" in node and any(
+        k in node for k in ("formula", "address", "unit")
+    )
+
+
 def scrub(value: Any, keep_personal: bool = False) -> Any:
     """Strip credentials, and by default anything identifying, from the dump."""
     drop = CREDENTIALS if keep_personal else CREDENTIALS | PERSONAL
 
     if isinstance(value, dict):
+        keys = drop - {"name"} if _is_register_row(value) else drop
         return {
-            k: ("<redacted>" if k in drop else scrub(v, keep_personal))
+            k: ("<redacted>" if k in keys else scrub(v, keep_personal))
             for k, v in value.items()
         }
     if isinstance(value, list):
