@@ -6,9 +6,11 @@ Home Assistant box already has both::
 
     python tools/probe.py --username YOU --out probe.json
 
-The password is read from the GROWATT_PASSWORD environment variable, or
-prompted for without echo.  Nothing is written to disk except the JSON dump,
-and the dump is scrubbed of the token before it is saved.
+The password is read from the GROWATT_PASSWORD environment variable, or prompted
+for without echo.  Nothing is written to disk except the JSON dump, and that is
+scrubbed of credentials and of identifying details (names, addresses,
+coordinates) before it is saved, so it is safe to pass around.  Use
+--keep-personal if you need the real values.
 """
 
 from __future__ import annotations
@@ -29,17 +31,46 @@ from _loader import load_api
 _api = load_api()
 ShinerClient, ShinerError = _api.ShinerClient, _api.ShinerError
 
-REDACT = {"token", "authorization", "access_token", "accessToken", "jwt", "password"}
+CREDENTIALS = {"token", "authorization", "access_token", "accessToken", "jwt", "password"}
+
+# Also stripped so the dump can be shared for entity mapping without handing
+# over where the user lives.  Pass --keep-personal to leave these alone.
+PERSONAL = {
+    "address",
+    "city",
+    "country",
+    "province",
+    "state",
+    "postcode",
+    "zip",
+    "lat",
+    "lng",
+    "latitude",
+    "longitude",
+    "username",
+    "user_name",
+    "email",
+    "phone",
+    "owner",
+    "img",
+    "name",
+    "alias",
+    "plantName",
+    "siteName",
+}
 
 
-def scrub(value: Any) -> Any:
-    """Strip anything token- or credential-shaped out of the dump."""
+def scrub(value: Any, keep_personal: bool = False) -> Any:
+    """Strip credentials, and by default anything identifying, from the dump."""
+    drop = CREDENTIALS if keep_personal else CREDENTIALS | PERSONAL
+
     if isinstance(value, dict):
         return {
-            k: ("<redacted>" if k in REDACT else scrub(v)) for k, v in value.items()
+            k: ("<redacted>" if k in drop else scrub(v, keep_personal))
+            for k, v in value.items()
         }
     if isinstance(value, list):
-        return [scrub(v) for v in value]
+        return [scrub(v, keep_personal) for v in value]
     return value
 
 
@@ -48,6 +79,11 @@ async def main() -> int:
     parser.add_argument("--username", required=True)
     parser.add_argument("--base-url", default="https://shiner-us.growatt.com")
     parser.add_argument("--out", default="probe.json")
+    parser.add_argument(
+        "--keep-personal",
+        action="store_true",
+        help="leave names, addresses and coordinates in the dump",
+    )
     args = parser.parse_args()
 
     password = os.environ.get("GROWATT_PASSWORD") or getpass.getpass("Password: ")
@@ -94,9 +130,11 @@ async def main() -> int:
         await call("alerts", client.async_get_alerts())
 
     Path(args.out).write_text(
-        json.dumps(scrub(results), indent=2, sort_keys=True), encoding="utf-8"
+        json.dumps(scrub(results, args.keep_personal), indent=2, sort_keys=True),
+        encoding="utf-8",
     )
-    print(f"\nwrote {args.out} (token and password fields redacted)")
+    note = "credentials" if args.keep_personal else "credentials and personal details"
+    print(f"\nwrote {Path(args.out).resolve()} ({note} redacted)")
     return 0
 
 
