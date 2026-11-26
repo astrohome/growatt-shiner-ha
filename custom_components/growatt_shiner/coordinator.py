@@ -4,18 +4,36 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .api import ShinerAuthError, ShinerClient, ShinerError
 from .const import CONF_TOKEN, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
+
+# Readings that move whenever the datalogger uploads while the inverter is
+# awake.  Used to tell fresh data from a repeat of the last upload.
+_LIVE_DIAGRAM_KEYS = (
+    "pvPower",
+    "pac",
+    "invOutPower",
+    "intraDayPvEnergy",
+    "phaseRVoltage",
+    "phaseRCurrent",
+    "gridFreq",
+    *(f"pv{i}{what}" for i in (1, 2, 3, 4) for what in ("Power", "Voltage", "Current")),
+)
+_LIVE_DETAIL_KEYS = (
+    "Inverter Temp",
+    *(f"PV{i} Production {when}" for i in (1, 2, 3, 4) for when in ("Today", "Total")),
+)
 
 
 @dataclass
@@ -30,6 +48,28 @@ class DeviceData:
     detail: dict[str, Any] = field(default_factory=dict)
     # Units that came alongside the detail labels, {label: unit}.
     units: dict[str, str] = field(default_factory=dict)
+    # When a poll last brought readings that differed from the poll before.
+    last_change: datetime | None = None
+
+    @property
+    def cloud_update_time(self) -> datetime | None:
+        """The detail view's "Data Update Time".
+
+        Not a reliable freshness signal on its own: it has been seen sitting on
+        one morning timestamp all day while the live readings kept moving.
+        """
+        return dt_util.parse_datetime(str(self.detail.get("Data Update Time") or ""))
+
+    @property
+    def last_report(self) -> datetime | None:
+        """Best estimate of when the datalogger last uploaded."""
+        times = [t for t in (self.cloud_update_time, self.last_change) if t]
+        return max(times) if times else None
+
+    def live_fingerprint(self) -> tuple[Any, ...]:
+        return tuple(self.diagram.get(k) for k in _LIVE_DIAGRAM_KEYS) + tuple(
+            self.detail.get(k) for k in _LIVE_DETAIL_KEYS
+        )
 
     @property
     def has_battery(self) -> bool:
@@ -96,6 +136,9 @@ class ShinerCoordinator(DataUpdateCoordinator[ShinerData]):
         self.config_entry = entry
         self.client = client
         self._entry = entry
+        # Per serial: the previous poll's live readings, and when they last moved.
+        self._fingerprints: dict[str, tuple[Any, ...]] = {}
+        self._last_change: dict[str, datetime] = {}
 
     async def _async_update_data(self) -> ShinerData:
         try:
@@ -150,6 +193,15 @@ class ShinerCoordinator(DataUpdateCoordinator[ShinerData]):
         detail, units = _flatten_detail(await self.client.async_get_device(serial))
         device.detail = detail
         device.units = units
+
+        # The first poll after startup has nothing to compare against, so it
+        # leaves last_change unset rather than guessing the data is fresh.
+        fingerprint = device.live_fingerprint()
+        previous = self._fingerprints.get(serial)
+        if previous is not None and fingerprint != previous:
+            self._last_change[serial] = dt_util.utcnow()
+        self._fingerprints[serial] = fingerprint
+        device.last_change = self._last_change.get(serial)
 
         return device
 

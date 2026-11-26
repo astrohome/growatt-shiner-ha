@@ -72,6 +72,15 @@ live Shiner JavaScript bundle. It needs nothing but `cryptography`:
 python tools/test_crypto.py
 ```
 
+`tests/` exercises the integration inside a real Home Assistant test harness
+with the Growatt client faked out: device linking, token rotation without
+reloads, and the Online/Last report freshness logic.
+
+```bash
+pip install -r requirements_test.txt
+pytest
+```
+
 `tools/probe.py` logs in and dumps every endpoint response to JSON, with tokens
 and passwords redacted. Useful when adding entities for hardware this has not
 been tested against (batteries, meters, EMS controllers):

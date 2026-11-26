@@ -34,18 +34,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ShinerConfigEntry) -> bo
         token=entry.data.get(CONF_TOKEN),
     )
 
-    interval = entry.options.get(CONF_SCAN_INTERVAL)
-    update_interval = (
-        timedelta(seconds=int(interval)) if interval else DEFAULT_SCAN_INTERVAL
-    )
-
-    coordinator = ShinerCoordinator(hass, entry, client, update_interval)
+    coordinator = ShinerCoordinator(hass, entry, client, _update_interval(entry))
     await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_reload_entry))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     return True
+
+
+def _update_interval(entry: ShinerConfigEntry) -> timedelta:
+    interval = entry.options.get(CONF_SCAN_INTERVAL)
+    return timedelta(seconds=int(interval)) if interval else DEFAULT_SCAN_INTERVAL
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ShinerConfigEntry) -> bool:
@@ -53,6 +53,12 @@ async def async_unload_entry(hass: HomeAssistant, entry: ShinerConfigEntry) -> b
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
-async def _async_reload_entry(hass: HomeAssistant, entry: ShinerConfigEntry) -> None:
-    """Pick up a changed poll interval."""
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _async_entry_updated(hass: HomeAssistant, entry: ShinerConfigEntry) -> None:
+    """Pick up a changed poll interval without reloading.
+
+    This listener fires on every entry update, including the coordinator saving
+    a token Growatt rotated, which happens every few polls.  Reloading here used
+    to tear every entity down to unavailable each time, so only the interval is
+    applied.  Reauth reloads on its own via async_update_reload_and_abort.
+    """
+    entry.runtime_data.update_interval = _update_interval(entry)

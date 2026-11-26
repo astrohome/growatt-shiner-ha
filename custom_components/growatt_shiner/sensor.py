@@ -26,11 +26,11 @@ from homeassistant.const import (
     UnitOfTime,
 )
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import DeviceData, ShinerCoordinator
@@ -145,9 +145,7 @@ DEVICE_SENSORS: tuple[ShinerSensorDescription, ...] = (
         key="last_report",
         name="Last report",
         device_class=SensorDeviceClass.TIMESTAMP,
-        value_fn=lambda d: dt_util.parse_datetime(
-            str(d.detail.get("Data Update Time") or "")
-        ),
+        value_fn=lambda d: d.last_report,
     ),
     # --- diagnostics -------------------------------------------------
     ShinerSensorDescription(
@@ -363,19 +361,39 @@ async def async_setup_entry(
     coordinator: ShinerCoordinator = entry.runtime_data
     entities: list[SensorEntity] = []
 
-    for site_id in coordinator.data.sites:
+    # Inverters hang off their plant via via_device_id, which must name an
+    # already-registered device, so the plant devices are registered up front
+    # rather than left to whichever entity happens to be added first.
+    dev_reg = dr.async_get(hass)
+    site_device_ids: dict[str, str] = {}
+    for site_id, site in coordinator.data.sites.items():
+        site_device_ids[site_id] = dev_reg.async_get_or_create(
+            config_entry_id=entry.entry_id, **_site_device_info(site_id, site)
+        ).id
         for description in SITE_SENSORS:
             entities.append(ShinerSiteSensor(coordinator, site_id, description))
 
     for serial, device in coordinator.data.devices.items():
+        via_device_id = site_device_ids.get(device.site_id)
         descriptions = list(DEVICE_SENSORS)
         for index in device.active_strings():
             descriptions.extend(_string_sensors(index))
         for description in descriptions:
             if description.exists_fn(device):
-                entities.append(ShinerDeviceSensor(coordinator, serial, description))
+                entities.append(
+                    ShinerDeviceSensor(coordinator, serial, description, via_device_id)
+                )
 
     async_add_entities(entities)
+
+
+def _site_device_info(site_id: str, site: dict[str, Any]) -> DeviceInfo:
+    return DeviceInfo(
+        identifiers={(DOMAIN, f"site_{site_id}")},
+        manufacturer="Growatt",
+        name=site.get("alias") or site.get("name") or f"Plant {site_id}",
+        model="Plant",
+    )
 
 
 class ShinerDeviceSensor(CoordinatorEntity[ShinerCoordinator], SensorEntity):
@@ -389,9 +407,11 @@ class ShinerDeviceSensor(CoordinatorEntity[ShinerCoordinator], SensorEntity):
         coordinator: ShinerCoordinator,
         serial: str,
         description: ShinerSensorDescription,
+        via_device_id: str | None,
     ) -> None:
         super().__init__(coordinator)
         self._serial = serial
+        self._via_device_id = via_device_id
         self.entity_description = description
         self._attr_unique_id = f"{serial}_{description.key}"
 
@@ -402,7 +422,6 @@ class ShinerDeviceSensor(CoordinatorEntity[ShinerCoordinator], SensorEntity):
     @property
     def device_info(self) -> DeviceInfo:
         device = self._device
-        site_id = device.site_id if device else None
         return DeviceInfo(
             identifiers={(DOMAIN, self._serial)},
             manufacturer="Growatt",
@@ -410,7 +429,7 @@ class ShinerDeviceSensor(CoordinatorEntity[ShinerCoordinator], SensorEntity):
             model=device.model if device else None,
             sw_version=device.sw_version if device else None,
             serial_number=self._serial,
-            via_device=(DOMAIN, f"site_{site_id}") if site_id else None,
+            via_device_id=self._via_device_id,
         )
 
     @property
@@ -452,14 +471,7 @@ class ShinerSiteSensor(CoordinatorEntity[ShinerCoordinator], SensorEntity):
 
     @property
     def device_info(self) -> DeviceInfo:
-        site = self._site or {}
-        return DeviceInfo(
-            identifiers={(DOMAIN, f"site_{self._site_id}")},
-            manufacturer="Growatt",
-            name=site.get("alias") or site.get("name") or f"Plant {self._site_id}",
-            model="Plant",
-            entry_type=None,
-        )
+        return _site_device_info(self._site_id, self._site or {})
 
     @property
     def available(self) -> bool:

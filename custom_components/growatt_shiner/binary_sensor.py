@@ -71,9 +71,7 @@ class ShinerOnlineSensor(CoordinatorEntity[ShinerCoordinator], BinarySensorEntit
         if not device.diagram.get("is_online"):
             return False
 
-        last_report = dt_util.parse_datetime(
-            str(device.detail.get("Data Update Time") or "")
-        )
+        last_report = device.last_report
         if last_report is None:
             return True
         return dt_util.utcnow() - last_report < STALE_AFTER
@@ -83,8 +81,10 @@ class ShinerOnlineSensor(CoordinatorEntity[ShinerCoordinator], BinarySensorEntit
         device = self._device
         if device is None:
             return None
+        last_report = device.last_report
         return {
             "datalogger_sn": device.detail.get("Data Logger SN"),
-            "last_report": device.detail.get("Data Update Time"),
+            "last_report": last_report.isoformat() if last_report else None,
+            "cloud_data_update_time": device.detail.get("Data Update Time"),
             "inverter_status": device.detail.get("Inverter Status"),
         }
